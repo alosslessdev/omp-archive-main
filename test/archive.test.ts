@@ -86,3 +86,73 @@ test("buildSessionArchive captures main, subagents, artifacts, and jobs", async 
 	expect(written.format).toBe("omp-session-archive/v1");
 	expect(written.subagents.length).toBe(2);
 });
+
+test("buildSessionArchive copies blob-store images into attachments", async () => {
+	const root = tmpdir("omp-archive-attach-");
+	const sessionFile = path.join(root, "sessions", "-tmp", "2026-01-02T00-00-00-000Z_att.jsonl");
+	fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
+	const blobDir = path.join(root, "blobs");
+	fs.mkdirSync(blobDir);
+	const sha = "ab".repeat(32);
+	const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+	const missingSha = "cd".repeat(32);
+	fs.writeFileSync(path.join(blobDir, sha), jpeg);
+
+	const userEntry = JSON.stringify({
+		type: "message",
+		id: "user1",
+		timestamp: "2026-01-02T00:00:01.000Z",
+		message: {
+			role: "user",
+			content: [
+				{ type: "text", text: "[Image #1, 8x8]" },
+				{ type: "image", data: `blob:sha256:${sha}`, mimeType: "image/jpeg" },
+			],
+		},
+	});
+	const toolEntry = JSON.stringify({
+		type: "message",
+		id: "tool1",
+		timestamp: "2026-01-02T00:00:02.000Z",
+		message: {
+			role: "toolResult",
+			toolName: "read",
+			content: [
+				{ type: "text", text: "Read image file [image/jpeg]" },
+				{ type: "image", data: `blob:sha256:${missingSha}`, mimeType: "image/jpeg" },
+			],
+		},
+	});
+	fs.writeFileSync(sessionFile, `${userEntry}\n${toolEntry}\n`);
+
+	const { zip, manifest } = await buildSessionArchive({
+		sessionFile,
+		sessionId: "att",
+		cwd: "/tmp",
+		includeArtifacts: false,
+		blobDir,
+		now: new Date("2026-01-02T00:00:00Z"),
+	});
+
+	expect(manifest.attachments).toHaveLength(1);
+	expect(manifest.attachments[0]).toMatchObject({
+		index: 1,
+		file: `attachments/photo-01-${sha.slice(0, 8)}.jpg`,
+		sha256: sha,
+		mimeType: "image/jpeg",
+		bytes: jpeg.length,
+		role: "user",
+		label: "[Image #1, 8x8]",
+	});
+	expect(manifest.omitted.some(note => note.includes(missingSha.slice(0, 8)))).toBe(true);
+
+	const zipPath = path.join(root, "archive.zip");
+	fs.writeFileSync(zipPath, zip);
+	const dest = path.join(root, "extracted");
+	unzip(zipPath, dest);
+
+	expect(fs.readFileSync(path.join(dest, manifest.attachments[0]!.file))).toEqual(jpeg);
+	const index = fs.readFileSync(path.join(dest, "attachments/INDEX.md"), "utf8");
+	expect(index).toContain("photo-01-");
+	expect(index).toContain(sha);
+});

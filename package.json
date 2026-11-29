@@ -1,7 +1,7 @@
 {
 	"name": "omp-archive",
-	"version": "0.1.0",
-	"description": "Export a session's entire history as a single archive: the main transcript, every subagent session verbatim, and background-job outputs",
+	"version": "0.2.0",
+	"description": "Export a session's entire history as a single archive: the main transcript, every subagent session verbatim, background-job outputs, and chat attachments/photos",
 	"license": "MIT",
 	"type": "module",
 	"keywords": [
@@ -12,6 +12,7 @@
 		"extension",
 		"export",
 		"archive",
+		"attachments",
 		"session",
 		"subagent"
 	],
@@ -36,7 +37,7 @@
 		"access": "public"
 	},
 	"omp": {
-		"description": "Export a session's entire history: main transcript + every subagent session + background jobs",
+		"description": "Export a session's entire history: main transcript + every subagent session + background jobs + attachments/photos",
 		"extensions": [
 			"./extensions/archive.ts"
 		]

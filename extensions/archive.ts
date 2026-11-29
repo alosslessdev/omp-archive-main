@@ -5,6 +5,8 @@
  *   - the main transcript (`session.jsonl`), verbatim
  *   - every subagent session, verbatim (`artifacts/<Agent>/<Child>.jsonl`, recursive)
  *   - the full, untruncated tool and background-job output (`artifacts/*.log`)
+ *   - chat attachments and photos (images the user attached or a tool read),
+ *     resolved from the transcripts' `blob:sha256:` refs (`attachments/`)
  *   - live background-job state (`jobs.json`) for the main agent and any subagent
  *     whose session was observed
  *   - live per-agent state (`agents.json`: model, system prompt, tools)
@@ -107,20 +109,22 @@ function probeJobs(ctx: ExtensionContext, agentId: string): unknown {
 interface ArchiveArgs {
 	outputPath?: string;
 	includeArtifacts: boolean;
+	includeAttachments: boolean;
 	includeViewer: boolean;
 }
 
-const ARCHIVE_FLAGS = ["--no-artifacts", "--no-viewer"];
+const ARCHIVE_FLAGS = ["--no-artifacts", "--no-attachments", "--no-viewer"];
 
 function parseArchiveArgs(args: string): ArchiveArgs {
 	const parts = args.trim().split(/\s+/).filter(Boolean);
 	const unknown = parts.filter(part => part.startsWith("--") && !ARCHIVE_FLAGS.includes(part));
 	if (unknown.length > 0) throw new Error(`Unknown option: ${unknown[0]}`);
 	const includeArtifacts = !parts.includes("--no-artifacts");
+	const includeAttachments = !parts.includes("--no-attachments");
 	const includeViewer = !parts.includes("--no-viewer");
 	const paths = parts.filter(part => !part.startsWith("--"));
-	if (paths.length > 1) throw new Error("Usage: /archive [--no-artifacts] [--no-viewer] [outputPath]");
-	return { outputPath: paths[0], includeArtifacts, includeViewer };
+	if (paths.length > 1) throw new Error("Usage: /archive [--no-artifacts] [--no-attachments] [--no-viewer] [outputPath]");
+	return { outputPath: paths[0], includeArtifacts, includeAttachments, includeViewer };
 }
 
 /** The subset of the extension context the archive needs (satisfied by command and tool contexts). */
@@ -180,6 +184,7 @@ async function writeArchive(ctx: ArchiveContext, args: ArchiveArgs): Promise<{ o
 			agents: Object.fromEntries(agents),
 			liveJobs,
 			includeArtifacts: args.includeArtifacts,
+			includeAttachments: args.includeAttachments,
 			viewerHtmlPath,
 			sessionJsonl: snapshot,
 			omitted: viewer.error ? [`viewer.html: ${viewer.error}`] : [],
@@ -210,6 +215,7 @@ function summarize(outputPath: string, manifest: ArchiveManifest): string {
 		`main: ${manifest.main.entries} entries`,
 		`subagents: ${manifest.subagents.length}`,
 		`artifacts: ${manifest.artifacts.length} files`,
+		`attachments: ${manifest.attachments.length} files`,
 		`total: ${manifest.totals.files} files, ${manifest.totals.bytes} bytes`,
 	].join("\n");
 }
@@ -247,15 +253,17 @@ export default function archiveExtension(pi: ExtensionAPI) {
 		name: "export_session_archive",
 		label: "Export session archive",
 		description:
-			"Write a zip containing the entire history of the current session: the main transcript, every subagent session verbatim (recursively), all untruncated tool/background-job logs, live background-job state, and a standalone HTML viewer.",
+			"Write a zip containing the entire history of the current session: the main transcript, every subagent session verbatim (recursively), all untruncated tool/background-job logs, chat attachments and photos resolved from the blob store, live background-job state, and a standalone HTML viewer.",
 		parameters: pi.zod.object({
 			outputPath: pi.zod.string().optional(),
 			includeArtifacts: pi.zod.boolean().optional(),
+			includeAttachments: pi.zod.boolean().optional(),
 		}),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const result = await writeArchive(ctx, {
 				outputPath: params.outputPath,
 				includeArtifacts: params.includeArtifacts ?? true,
+				includeAttachments: params.includeAttachments ?? true,
 				includeViewer: true,
 			});
 			return {
